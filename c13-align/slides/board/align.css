@@ -1,0 +1,51 @@
+/* The pictures of the deck "Sequence alignment" (biology/classes/c13-align, 2026-12-17), on top of kit/board.css.
+   Fill colors as theme/README.md section 9, rule 11: Blue 40 for what is pointed at, Purple 20 for what a key term
+   names; Blue 60 and Purple 70 for lines and text; red and green for a score that is lost or won. */
+
+/* a letter chosen on the board: Blue 20 behind it, a Blue 60 border */
+.b7-stage .box.sel { fill: var(--highlight); stroke: var(--blue); stroke-width: 2; }
+
+/* the dots of the grid of pairs */
+.b7-stage .dgdot { fill: var(--bg); stroke: var(--border-strong); stroke-width: 2; transition: fill .25s, stroke .25s, opacity .3s; }
+.b7-stage .dgdot.on, .b7-stage .dgdot.on2 { fill: var(--blue-40); stroke: var(--blue); }
+.b7-stage .dgdot.on3 { fill: color-mix(in srgb, var(--teal) 35%, var(--bg)); stroke: var(--teal); }
+.b7-stage .dgdot.bad { fill: color-mix(in srgb, var(--red) 25%, var(--bg)); stroke: var(--red); }
+.b7-stage .dgdot.keyd { fill: var(--key-tint); stroke: var(--key); }
+.b7-stage .dgdot.faded { fill: var(--layer-01); stroke: var(--border-subtle); }
+.b7-stage .dg-reg { fill: color-mix(in srgb, var(--blue) 7%, var(--bg)); stroke: none; }
+.b7-stage .k-key > .dg-reg, .b7-stage .dg-reg.k-key { fill: color-mix(in srgb, var(--key-tint) 70%, var(--bg)); }
+.b7-stage .dg-corner { fill: none; stroke: var(--k, var(--blue)); stroke-width: 3; }
+.b7-stage .dg-chain { fill: none; stroke: var(--k); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+
+/* a pair drawn as a line between two letters */
+.b7-stage .pairln { fill: none; stroke: var(--k); stroke-width: 3; stroke-linecap: round; }
+
+/* the tree of calls */
+.b7-stage .ct-edge { fill: none; stroke: var(--border-strong); stroke-width: 1.5; transition: stroke .3s; }
+.b7-stage .ct-edge.on { stroke: var(--blue); stroke-width: 3; }
+.b7-stage .ctbox { transition: fill .3s, stroke .3s; }
+.b7-stage .ctbox.onpath, .b7-stage .ctbox.branch { stroke: var(--blue); stroke-width: 2.5; }
+.b7-stage .ctbox.branch { fill: var(--highlight); }
+.b7-stage .ctbox.same { fill: var(--key-tint); stroke: var(--key); stroke-width: 2; }
+.b7-stage .ctbox.same2 { fill: var(--highlight); stroke: var(--blue); stroke-width: 2; }
+
+/* the frames of the call stack: the running frame has Blue 20 behind it and a Blue 60 border */
+.b7-stage .sfbox { fill: var(--layer-01); stroke: var(--line); stroke-width: 1.5; }
+.b7-stage .sfbox.top { fill: var(--highlight); stroke: var(--blue); stroke-width: 2.5; }
+.reveal .b7-stage text.hot { fill: var(--blue); font-weight: 600; }
+.reveal .b7-stage text.win { fill: var(--blue); font-weight: 600; }
+
+/* the levels of the tree read breadth first */
+.b7-stage .band { fill: var(--layer-01); stroke: none; }
+
+/* the chart of time */
+.b7-stage .refln { fill: none; stroke: var(--border-subtle); stroke-width: 1.5; stroke-dasharray: 6 5; }
+.b7-stage .tcurve { fill: none; stroke: var(--k); stroke-width: 3; stroke-linejoin: round; }
+.b7-stage .tdot { fill: var(--k); stroke: var(--bg); stroke-width: 2; }
+
+/* the four panels of the summary */
+.b7-stage .panel .rule { stroke: var(--border-strong); }
+
+/* the run on one slide: what the last line changed is Blue 60 and semibold; a value left from an earlier turn of a
+   loop is gray */
+.reveal .b7-stage .runframe tspan.k-blue, .reveal .b7-stage .runrow text.k-blue { font-weight: 600; }
