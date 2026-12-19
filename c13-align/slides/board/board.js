@@ -1413,96 +1413,245 @@ scene({ id: 'trace',
   }]) });
 
 /* ---------- Needleman and Wunsch: the rule on top, then every cell worked out and filled, one per build ---------- */
-const NW_INNER = [[1, 1], [1, 2], [2, 1], [2, 2], [3, 1], [3, 2]];
+/* ---------- Needleman and Wunsch, end to end ----------
+   x = GAT runs along the top (columns j) and y = GT down the side (rows i), as on the practice slide.
+   Each cell is filled from its three neighbours and keeps an arrow to the one its value came from; then the arrows
+   are followed back from the last cell, one move per click, and the alignment grows from its right end:
+   diagonal: both letters, left: the letter of x over a dash, up: a dash over the letter of y. */
+const NWX = AL.x, NWY = AL.y;
+const NWV = Array.from({ length: NWY.length + 1 }, (_, i) => Array.from({ length: NWX.length + 1 }, (_, j) => AL.front[j][i]));
+const NW_FROM = { diag: [-1, -1], up: [-1, 0], left: [0, -1] };
+const NW_OFF = { diag: [34, 36], up: [20, 22], left: [30, 32] };
+function nwChoice(i, j) {
+  if (i === 0 && j === 0) return null;
+  if (i === 0) return 'left';
+  if (j === 0) return 'up';
+  const sv = NWX[j - 1] === NWY[i - 1] ? AL.match : AL.mismatch, v = NWV[i][j];
+  if (NWV[i - 1][j - 1] + sv === v) return 'diag';
+  if (NWV[i][j - 1] + AL.gap === v) return 'left';
+  return 'up';
+}
+const NW_INNER = [];
+for (let i = 1; i <= NWY.length; i++) for (let j = 1; j <= NWX.length; j++) NW_INNER.push([i, j]);
+const NW_PATH = (() => { const p = []; let i = NWY.length, j = NWX.length;
+  while (i || j) { const ch = nwChoice(i, j); p.push({ i, j, ch }); i += NW_FROM[ch][0]; j += NW_FROM[ch][1]; }
+  return p; })();
+/* the columns of the alignment, from its left end; the traceback writes them from the right */
+const NW_COLS = NW_PATH.slice().reverse().map(({ i, j, ch }) => ch === 'diag' ? [NWX[j - 1], NWY[i - 1]] : ch === 'left' ? [NWX[j - 1], '-'] : ['-', NWY[i - 1]]);
+const NW_TOP = NW_COLS.map((c) => c[0]).join(''), NW_BOT = NW_COLS.map((c) => c[1]).join('');
+const NW_NAME = { diag: 'diagonal', up: 'up', left: 'left' };
+const NW_RULE = { diag: 'diagonal: both letters', left: 'left: a dash below', up: 'up: a dash on top' };
+
 scene({ id: 'nw',
   init(c) {
-    const X = AL.x, Y = AL.y, F = AL.front;
-    const rule = tex(c.root, 'F(i,j)=\\max\\big(\\,F(i{-}1,j{-}1)+s(x_{i-1},y_{j-1}),\\;\\; F(i{-}1,j)-2,\\;\\; F(i,j{-}1)-2\\,\\big)',
+    const R = NWY.length + 1, C = NWX.length + 1;
+    const rule = tex(c.root, 'F(i,j)=\\max\\big(\\,F(i{-}1,j{-}1)+s(x_j,y_i),\\;\\; F(i{-}1,j)-2,\\;\\; F(i,j{-}1)-2\\,\\big)',
       { x: 640, y: 180, size: 32, anchor: 'middle', va: 'middle', o: 0 });
-    const m = cellTable(c.root, blank(4, 3), { x: 216, y: 312, cw: 112, ch: 64, rowNames: FRONT_ROWS, colNames: FRONT_COLS, rowNameW: 24, key: 'front' });
-    m.setAll(F);
-    const edge = [[0, 0], [1, 0], [2, 0], [3, 0], [0, 1], [0, 2]];
-    const off = { diag: [34, 36], up: [18, 20], left: [30, 32] }, from = { diag: [-1, -1], up: [-1, 0], left: [0, -1] };
+    const m = cellTable(c.root, blank(R, C), { x: 152, y: 312, cw: 112, ch: 72, rowNames: [''].concat(NWY.split('')), colNames: [''].concat(NWX.split('')), rowNameW: 24, key: 'front' });
+    m.setAll(NWV);
     const mt = (ch) => '\\mathtt{' + ch + '}';
-    /* for each inner cell: an arrow from each of its three neighbours, three lines of working, and the maximum */
+    const back = (i, j, ch, k) => { const [di, dj] = NW_FROM[ch], [s0, s1] = NW_OFF[ch];
+      return cellArrow(c.root, m, i, j, i + di, j + dj, { s0, s1, k, o: 0 }); };
+    /* the arrow that each cell keeps */
+    const keep = Array.from({ length: R }, (_, i) => Array.from({ length: C }, (_, j) => { const ch = nwChoice(i, j); return ch ? back(i, j, ch, 'dim') : null; }));
+    const edge = [];
+    for (let j = 0; j < C; j++) edge.push([0, j]);
+    for (let i = 1; i < R; i++) edge.push([i, 0]);
+    /* the working of each inner cell: three arrows to its neighbours, three sums and the largest */
     const work = NW_INNER.map(([i, j]) => {
-      const xi = X[i - 1], yj = Y[j - 1], sv = xi === yj ? AL.match : AL.mismatch;
-      const d = F[i - 1][j - 1] + sv, u = F[i - 1][j] + AL.gap, l = F[i][j - 1] + AL.gap, win = AL.frontChoice[i][j];
+      const xj = NWX[j - 1], yi = NWY[i - 1], sv = xj === yi ? AL.match : AL.mismatch, win = nwChoice(i, j);
+      const d = NWV[i - 1][j - 1] + sv, u = NWV[i - 1][j] + AL.gap, l = NWV[i][j - 1] + AL.gap;
       const g = grp(c.root, 'work', 0);
       const rows = [
-        ['diag', 'diagonal', `F(${i - 1},${j - 1})+s(${mt(xi)},${mt(yj)})=${F[i - 1][j - 1]}${sv > 0 ? '+1' : '-1'}=${d}`],
-        ['up', 'up', `F(${i - 1},${j})-2=${F[i - 1][j]}-2=${u}`],
-        ['left', 'left', `F(${i},${j - 1})-2=${F[i][j - 1]}-2=${l}`],
+        ['diag', `F(${i - 1},${j - 1})+s(${mt(xj)},${mt(yi)})=${NWV[i - 1][j - 1]}${sv > 0 ? '+1' : '-1'}=${d}`],
+        ['up', `F(${i - 1},${j})-2=${NWV[i - 1][j]}-2=${u}`],
+        ['left', `F(${i},${j - 1})-2=${NWV[i][j - 1]}-2=${l}`],
       ];
-      rows.forEach(([kind, name, src], r) => {
-        const y = 348 + 56 * r, k = kind === win ? 'blue' : null;
-        stext(g, name, 640, y, { size: 22, anchor: 'start', k: k || 'dim' });
-        tex(g, src, { x: 760, y, size: 26, anchor: 'start', va: 'middle', k });
+      rows.forEach(([kind, src], r) => {
+        const y = 340 + 56 * r, k = kind === win ? 'blue' : null;
+        stext(g, NW_NAME[kind], 664, y, { size: 22, anchor: 'start', k: k || 'dim' });
+        tex(g, src, { x: 784, y, size: 26, anchor: 'start', va: 'middle', k });
       });
-      tex(g, `F(${i},${j})=\\max(${d},\\,${u},\\,${l})=${F[i][j]}`, { x: 640, y: 532, size: 26, anchor: 'start', va: 'middle', k: 'blue' });
-      const arrows = rows.map(([kind]) => { const [di, dj] = from[kind], [s0, s1] = off[kind];
-        return cellArrow(c.root, m, i + di, j + dj, i, j, { s0, s1, k: kind === win ? 'blue' : 'dim', o: 0 }); });
-      return { i, j, g, arrows, v: F[i][j] };
+      tex(g, `F(${i},${j})=\\max(${d},\\,${u},\\,${l})=${NWV[i][j]}`, { x: 664, y: 516, size: 26, anchor: 'start', va: 'middle', k: 'blue' });
+      const others = rows.filter(([kind]) => kind !== win).map(([kind]) => back(i, j, kind, 'dim'));
+      return { i, j, g, others, win };
     });
-    /* the traceback from the last cell, and the alignment it spells */
-    const back = AL.frontPath.slice(0, -1).map(([i, j]) => { const ch = AL.frontChoice[i][j], [di, dj] = from[ch], [s0, s1] = off[ch];
-      return cellArrow(c.root, m, i, j, i + di, j + dj, { s0, s1, k: 'blue', o: 0 }); });
-    const al = alignBox(c.root, 'GAT', 'G-T', 706, 384, { scores: true, o: 0 });
-    const total = stext(c.root, '= ' + String(al.sum()).replace('-', MINUS), 706 + 2 * al.pitch + al.cw / 2 + 24, 384 + al.scoreY,
+    /* the three rules of the traceback, and the alignment that it writes */
+    const legend = grp(c.root, 'legend', 0);
+    const lg = {};
+    [['diag', 276], ['left', 314], ['up', 352]].forEach(([kind, y]) => {
+      const [di, dj] = NW_FROM[kind], L = 28;
+      const a = arrow(legend, 680 - dj * L / 2, y - di * L / 2 * 0.8, 680 + dj * L / 2, y + di * L / 2 * 0.8, { k: 'dim', width: 2, head: 10 });
+      const t = stext(legend, NW_RULE[kind], 712, y, { size: 22, anchor: 'start', k: 'dim' });
+      lg[kind] = [a.g, t];
+    });
+    const al = alignBox(c.root, NW_TOP, NW_BOT, 690, 470, { scores: true, o: 0 });
+    al.cells().forEach((n) => n.style('opacity', 0));
+    const total = stext(c.root, '= ' + String(al.sum()).replace('-', MINUS), 690 + (NW_COLS.length - 1) * al.pitch + al.cw / 2 + 24, 470 + al.scoreY,
       { size: 22, mono: true, anchor: 'start', weight: 600, o: 0 });
-    Object.assign(c.s, { m, rule, edge, work, back, al, total });
+    Object.assign(c.s, { m, rule, edge, keep, work, legend, lg, al, total });
   },
   steps: [
     { run: (c) => { const s = c.s; write(s.rule, 1.2); rise(s.m.g, 0.5, { delay: 0.6 }); },
-      cap: 'Cell $(i, j)$ holds the best score of the first $i$ letters of $x$ and the first $j$ of $y$.' },
-    { run: (c) => { show(c.s.m.cellsOf(c.s.edge), 0.4, { stagger: 0.15 }); },
-      cap: 'Against an empty string every letter faces a gap, so the first row and column fall by 2.' },
+      cap: 'Cell $(i, j)$ holds the best score of the first $j$ letters of $x$ and the first $i$ letters of $y$.' },
+    { run: (c) => { const s = c.s;
+        show(s.m.cellsOf(s.edge), 0.4, { stagger: 0.12 });
+        s.edge.forEach(([i, j], r) => { const a = s.keep[i][j]; if (a) a.grow(c, 0.3, { delay: 0.3 + 0.12 * r }); }); },
+      cap: 'The first row and column hold only gaps, and each arrow points to where its value came from.' },
   ].concat(NW_INNER.map(([i, j], k) => {
-    const xi = AL.x[i - 1], yj = AL.y[j - 1];
+    const xj = NWX[j - 1], yi = NWY[i - 1], ch = nwChoice(i, j);
     return {
       run: (c) => {
         const s = c.s, w = s.work[k], p = s.work[k - 1];
-        if (p) { hide([p.g, ...p.arrows.map((a) => a.g)], 0.25); s.m.hi(p.i, p.j, false); }
+        if (p) { hide([p.g, ...p.others.map((a) => a.g)], 0.25); s.m.hi(p.i, p.j, false); setK(s.keep[p.i][p.j].g.node(), 'dim'); }
         s.m.hi(w.i, w.j, 'key');
-        w.arrows.forEach((a, r) => { a.g.style('opacity', 1); a.grow(c, 0.35, { delay: 0.3 + 0.2 * r }); });
+        const win = s.keep[w.i][w.j]; setK(win.g.node(), 'blue');
+        [win, ...w.others].forEach((a, r) => a.grow(c, 0.35, { delay: 0.3 + 0.2 * r }));
         show(w.g, 0.45, { delay: 0.5 });
         show(s.m.cell(w.i, w.j).g, 0.4, { delay: 1.3 });
+        hide(w.others.map((a) => a.g), 0.3, { delay: 1.8 });
       },
-      cap: `Cell $(${i}, ${j})$: **${xi}** over **${yj}** is a ${xi === yj ? 'match' : 'mismatch'}, and the largest of the three is $${AL.front[i][j]}$.`,
+      cap: `Cell $(${i}, ${j})$: **${xj}** over **${yi}** is a ${xj === yi ? 'match' : 'mismatch'}; the largest of the three is $${NWV[i][j]}$, so the arrow points ${ch === 'diag' ? 'diagonally' : ch}.`,
+    };
+  })).concat(NW_PATH.map(({ i, j, ch }, k) => {
+    const col = NW_COLS[NW_COLS.length - 1 - k], last = k === NW_PATH.length - 1;
+    const what = ch === 'diag' ? `**${col[0]}** stands over **${col[1]}**` : ch === 'left' ? `**${col[0]}** of $x$ stands over a dash` : `a dash stands over **${col[1]}** of $y$`;
+    return {
+      run: (c) => {
+        const s = c.s;
+        if (k === 0) { const w = s.work[s.work.length - 1]; hide(w.g, 0.25); s.m.hi(w.i, w.j, false); setK(s.keep[w.i][w.j].g.node(), 'dim');
+          show([s.legend.node(), s.al.g.node()], 0.4, { delay: 0.3 }); s.m.hi(i, j, 'blue'); }
+        if (k > 0) { Object.values(s.lg).forEach((pr) => setK(pr.map((n) => n.node()), 'dim')); }
+        setK(s.lg[ch].map((n) => n.node()), 'blue');
+        setK(s.keep[i][j].g.node(), 'blue');
+        const [di, dj] = NW_FROM[ch];
+        gsap.delayedCall(0.6, () => s.m.hi(i + di, j + dj, 'blue'));
+        const cc = s.al.cols[NW_COLS.length - 1 - k];
+        rise([cc.top.node(), cc.bot.node()], 0.4, { delay: 0.8, stagger: 0.1 });
+      },
+      cap: (k === 0 ? 'Start at the last cell. ' : '') + `The arrow goes ${ch === 'diag' ? 'diagonally' : ch}, so ${what}` + (last ? ', and we reach the first cell.' : '.'),
     };
   })).concat([{
-    run: (c) => {
-      const s = c.s, w = s.work[s.work.length - 1];
-      hide([w.g, ...w.arrows.map((a) => a.g)], 0.25); s.m.hi(w.i, w.j, false);
-      AL.frontPath.forEach(([i, j], r) => gsap.delayedCall(0.3 + 0.35 * r, () => s.m.hi(i, j, 'blue')));
-      s.back.forEach((a, r) => { a.g.style('opacity', 1); a.grow(c, 0.3, { delay: 0.45 + 0.35 * r }); });
-      show(s.al.g, 0.5, { delay: 1.6 }); show(s.al.scores(), 0.4, { delay: 2, stagger: 0.2 }); show(s.total, 0.4, { delay: 2.6 });
-    },
-    cap: 'The last cell holds the best score, 0, and its arrows lead back to **GAT** over **G–T**.',
+    run: (c) => { const s = c.s; Object.values(s.lg).forEach((pr) => setK(pr.map((n) => n.node()), 'dim'));
+      show(s.al.scores(), 0.4, { stagger: 0.2 }); show(s.total, 0.4, { delay: 0.2 * NW_COLS.length + 0.2 }); },
+    cap: `The scores of the columns add up to $${NWV[NWY.length][NWX.length]}$, the number in the last cell.`,
   }]) });
+
+/* ---------- more examples: a dash on top, a mismatch, a path along the edge, two best alignments ----------
+   Each example is a table in the layout of the slide before (x along the top, y down the side) with every arrow that
+   a cell may keep: a cell whose largest sum is reached twice keeps two arrows. Then the paths back from the last cell
+   are followed, and each one spells an alignment with the same, best, score. */
+function nwSolve(x, y) {
+  const R = y.length + 1, C = x.length + 1, V = Array.from({ length: R }, () => Array(C).fill(0)), ch = Array.from({ length: R }, () => Array(C).fill(null));
+  for (let j = 1; j < C; j++) { V[0][j] = AL.gap * j; ch[0][j] = ['left']; }
+  for (let i = 1; i < R; i++) { V[i][0] = AL.gap * i; ch[i][0] = ['up']; }
+  for (let i = 1; i < R; i++) for (let j = 1; j < C; j++) {
+    const sv = x[j - 1] === y[i - 1] ? AL.match : AL.mismatch;
+    const c = { diag: V[i - 1][j - 1] + sv, up: V[i - 1][j] + AL.gap, left: V[i][j - 1] + AL.gap };
+    V[i][j] = Math.max(c.diag, c.up, c.left);
+    ch[i][j] = ['diag', 'up', 'left'].filter((k) => c[k] === V[i][j]);
+  }
+  const paths = [];
+  const walk = (i, j, acc) => {
+    if (!i && !j) { paths.push(acc); return; }
+    ch[i][j].forEach((k) => walk(i + NW_FROM[k][0], j + NW_FROM[k][1], acc.concat([{ i, j, ch: k }])));
+  };
+  walk(R - 1, C - 1, []);
+  const spell = (p) => { let t = '', b = '';
+    p.slice().reverse().forEach(({ i, j, ch: k }) => { t += k === 'up' ? '-' : x[j - 1]; b += k === 'left' ? '-' : y[i - 1]; });
+    return [t, b]; };
+  return { V, ch, paths, als: paths.map(spell) };
+}
+const CASES = [
+  { x: 'GT', y: 'GAT',
+    caps: ['Now **GT** runs along the top and the longer **GAT** down the side.',
+      'The path goes up once, so a dash stands on top: **G–T** over **GAT**.'] },
+  { x: 'AT', y: 'AC',
+    caps: ['**AT** and **AC** differ in their last letter.',
+      'The path stays on the diagonal, because one mismatch costs less than two gaps.'] },
+  { x: 'AT', y: 'T',
+    caps: ['**AT** and **T**: here the path will reach the first row early.',
+      'In the first row every arrow points left, so **A** stands over a dash at the start.'] },
+  { x: 'GAAT', y: 'GAT',
+    caps: ['**GAAT** and **GAT**: one cell has two arrows, because two of its sums are equal.',
+      'One arrow gives **GAAT** over **G–AT**, with score 1.',
+      'The other gives **GAAT** over **GA–T**, also 1: both alignments are best.'] },
+];
+scene({ id: 'cases',
+  init(c) {
+    const ex = CASES.map((E, e) => {
+      const S = nwSolve(E.x, E.y), g = grp(c.root, 'case', 0);
+      const m = cellTable(g, S.V.map((r) => r.map(() => '')), { x: 152, y: 260, cw: 96, ch: 60, rowNames: [''].concat(E.y.split('')), colNames: [''].concat(E.x.split('')), rowNameW: 24, hidden: false, key: 'case' + e });
+      m.setAll(S.V);
+      const off = { diag: [30, 32], up: [18, 20], left: [26, 28] };
+      const arr = {};
+      S.ch.forEach((row, i) => row.forEach((ks, j) => (ks || []).forEach((k) => {
+        const [di, dj] = NW_FROM[k], [s0, s1] = off[k];
+        arr[i + ',' + j + ',' + k] = cellArrow(g, m, i, j, i + di, j + dj, { s0, s1, k: 'dim', o: 1 });
+      })));
+      const als = S.als.map(([t, b], p) => {
+        const x0 = 712 + p * 288;
+        const A = alignBox(g, t, b, x0, 400, { scores: true, o: 0 });
+        A.say = stext(g, 'score ' + String(A.sum()).replace('-', MINUS), x0 - A.cw / 2, 400 - A.ch - 4 - 28, { size: 22, anchor: 'start', o: 0 });
+        return A;
+      });
+      return { E, S, g, m, arr, als };
+    });
+    Object.assign(c.s, { ex });
+  },
+  steps: (() => {
+    const st = [];
+    CASES.forEach((E, e) => {
+      st.push({ run: (c) => { const s = c.s; if (e) hide(s.ex[e - 1].g, 0.3); rise(s.ex[e].g, 0.5, { delay: e ? 0.3 : 0 }); }, cap: E.caps[0] });
+      const np = nwSolve(E.x, E.y).paths.length;
+      for (let p = 0; p < np; p++) {
+        st.push({
+          run: (c) => {
+            const X = c.s.ex[e], path = X.S.paths[p], k = p === 0 ? 'blue' : 'orange';
+            const on1 = new Set(X.S.paths[0].map((q) => q.i + ',' + q.j).concat(['0,0']));
+            path.forEach((q, r) => gsap.delayedCall(0.2 + 0.25 * r, () => {
+              const shared = p && X.S.paths[0].some((o) => o.i === q.i && o.j === q.j && o.ch === q.ch);
+              if (!shared) setK(X.arr[q.i + ',' + q.j + ',' + q.ch].g.node(), k);
+              if (!(p && on1.has(q.i + ',' + q.j))) X.m.hi(q.i, q.j, k);
+            }));
+            if (!p) gsap.delayedCall(0.2 + 0.25 * path.length, () => X.m.hi(0, 0, k));
+            const A = X.als[p];
+            if (p) setK(A.cells().map((n) => n.node()), 'orange');
+            show([A.g.node(), A.say.node()], 0.4, { delay: 0.4 });
+            show(A.scores(), 0.3, { delay: 0.8, stagger: 0.12 });
+          },
+          cap: E.caps[1 + p],
+        });
+      }
+    });
+    return st;
+  })() });
 
 /* ---------- the whole algorithm in Python ---------- */
 const NW_CODE = [
   'def nw():',
-  '    F = [[0] * (n + 1) for i in range(m + 1)]',
-  '    for i in range(1, m + 1):',
+  '    F = [[0] * (m + 1) for i in range(n + 1)]',
+  '    for i in range(1, n + 1):',
   '        F[i][0] = G * i',
-  '    for j in range(1, n + 1):',
+  '    for j in range(1, m + 1):',
   '        F[0][j] = G * j',
-  '    for i in range(1, m + 1):',
-  '        for j in range(1, n + 1):',
-  '            diag = F[i - 1][j - 1] + s(x[i - 1], y[j - 1])',
+  '    for i in range(1, n + 1):',
+  '        for j in range(1, m + 1):',
+  '            diag = F[i - 1][j - 1] + s(x[j - 1], y[i - 1])',
   '            up = F[i - 1][j] + G',
   '            left = F[i][j - 1] + G',
   '            F[i][j] = max(diag, up, left)',
-  '    return F[m][n]',
+  '    return F[n][m]',
 ];
 scene({ id: 'nwcode',
   init(c) {
     const cp = codePanel(c.root, NW_CODE, 64, 174, { pitch: 31 });
-    const m = cellTable(c.root, blank(4, 3), { x: 1008, y: 250, cw: 64, ch: 52, rowNames: FRONT_ROWS, colNames: FRONT_COLS, rowNameW: 24, size: 22 });
-    m.setAll(AL.front);
-    Object.assign(c.s, { cp, m, edge: [[0, 0], [1, 0], [2, 0], [3, 0], [0, 1], [0, 2]], inner: [[1, 1], [1, 2], [2, 1], [2, 2], [3, 1], [3, 2]] });
+    const m = cellTable(c.root, blank(NWY.length + 1, NWX.length + 1), { x: 960, y: 250, cw: 60, ch: 52, rowNames: [''].concat(NWY.split('')), colNames: [''].concat(NWX.split('')), rowNameW: 24, size: 22 });
+    m.setAll(NWV);
+    const edge = [];
+    for (let j = 0; j <= NWX.length; j++) edge.push([0, j]);
+    for (let i = 1; i <= NWY.length; i++) edge.push([i, 0]);
+    Object.assign(c.s, { cp, m, edge, inner: NW_INNER });
   },
   steps: [
     { run: (c) => { c.s.cp.only([0]); },
@@ -1511,7 +1660,7 @@ scene({ id: 'nwcode',
       cap: 'The first row and the first column hold only gaps.' },
     { run: (c) => { const s = c.s; s.cp.only([6, 7, 8, 9, 10, 11]); show(s.m.cellsOf(s.inner), 0.4, { stagger: 0.25 }); },
       cap: 'Every other cell takes the best of three cells that are already filled.' },
-    { run: (c) => { const s = c.s; s.cp.only([12]); s.m.hi(3, 2, 'blue'); },
+    { run: (c) => { const s = c.s; s.cp.only([12]); s.m.hi(NWY.length, NWX.length, 'blue'); },
       cap: 'The last cell holds the best score, after about $m \\times n$ steps.' },
   ] });
 
